@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from datetime import datetime, timezone
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 from backend.models import (
     AgentTraceEntry,
@@ -20,20 +23,51 @@ from backend.models import (
 )
 
 
-async def _try_gemini_sitrep(
-    scenario: ScenarioSummary,
-    clusters: List[VictimCluster],
-    dispatches: List[DispatchAssignment],
-    blocked_edges: List[RoadEdge],
-) -> str | None:
-    """Call Google Gemini REST API if GEMINI_API_KEY is configured; return executive summary or None."""
+async def _call_gemini_text(
+    prompt: str, max_tokens: int = 260, temperature: float = 0.25, timeout_s: float = 7.0
+) -> Optional[str]:
+    """Invoke Google Gemini REST API using x-goog-api-key header; return response text or None."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         return None
 
     model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    if not all(c.isalnum() or c in "-._" for c in model):
+        logger.warning("Invalid GEMINI_MODEL value rejected.")
+        return None
 
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+    body = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout_s) as client:
+            resp = await client.post(url, headers=headers, json=body)
+            resp.raise_for_status()
+            data = resp.json()
+            text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+                .strip()
+            )
+            return text or None
+    except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+        logger.info("Gemini API unavailable (%s); using deterministic fallback.", type(exc).__name__)
+        return None
+
+
+async def _try_gemini_sitrep(
+    scenario: ScenarioSummary,
+    clusters: List[VictimCluster],
+    dispatches: List[DispatchAssignment],
+    blocked_edges: List[RoadEdge],
+) -> Optional[str]:
+    """Build executive SitRep prompt and call Gemini API."""
     prompt_payload = {
         "scenario": scenario.title,
         "region": scenario.region,
@@ -54,32 +88,12 @@ async def _try_gemini_sitrep(
         "executive Situation Report (SitRep) summarizing survivor clusters, severed infrastructure, "
         "and active multi-modal rescue dispatches. No fluff or markdown."
     )
-
-    body = {
-        "contents": [
-            {
-                "role": "user",
-                "parts": [{"text": f"{system_instruction}\n\nTELEMETRY:\n{json.dumps(prompt_payload)}"}],
-            }
-        ],
-        "generationConfig": {"temperature": 0.2, "maxOutputTokens": 220},
-    }
-
-    try:
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            resp = await client.post(url, json=body)
-            resp.raise_for_status()
-            data = resp.json()
-            text = (
-                data.get("candidates", [{}])[0]
-                .get("content", {})
-                .get("parts", [{}])[0]
-                .get("text", "")
-                .strip()
-            )
-            return text or None
-    except Exception:
-        return None
+    return await _call_gemini_text(
+        f"{system_instruction}\n\nTELEMETRY:\n{json.dumps(prompt_payload)}",
+        max_tokens=220,
+        temperature=0.2,
+        timeout_s=6.0,
+    )
 
 
 async def run_commander_agent(
@@ -163,47 +177,26 @@ async def answer_commander_question(
     history: List[dict] | None = None,
 ) -> Tuple[str, str]:
     """Answer user/commander questions grounded in the active disaster scenario using Gemini API."""
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    system_prompt = (
+        "You are the ISRO / NDMA Disaster Rescue AI Assistant embedded inside a live emergency response map. "
+        "Answer the user's question clearly, concisely, and helpfully in plain English using ONLY the active "
+        "scenario telemetry provided below (survivor clusters, NavIC locations, blocked roads, rescue dispatches, "
+        "and hospital capacities). Give actionable guidance."
+    )
+    history_text = ""
+    for msg in (history or [])[-4:]:
+        role = str(msg.get("role", "user")).upper()[:16]
+        text_msg = str(msg.get("text", ""))[:400]
+        history_text += f"{role}: {text_msg}\n"
 
-    if api_key:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        system_prompt = (
-            "You are the ISRO / NDMA Disaster Rescue AI Assistant embedded inside a live emergency response map. "
-            "Answer the user's question clearly, concisely, and helpfully in plain English using ONLY the active "
-            "scenario telemetry provided below (survivor clusters, NavIC locations, blocked roads, rescue dispatches, "
-            "and hospital capacities). Give actionable guidance."
-        )
-        history_text = ""
-        for msg in (history or [])[-4:]:
-            role = msg.get("role", "user").upper()
-            history_text += f"{role}: {msg.get('text', '')}\n"
-
-        full_prompt = (
-            f"{system_prompt}\n\n"
-            f"ACTIVE SCENARIO TELEMETRY:\n{json.dumps(mission_context)}\n\n"
-            f"{history_text}USER QUESTION: {question}"
-        )
-        body = {
-            "contents": [{"role": "user", "parts": [{"text": full_prompt}]}],
-            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 320},
-        }
-        try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.post(url, json=body)
-                resp.raise_for_status()
-                data = resp.json()
-                text = (
-                    data.get("candidates", [{}])[0]
-                    .get("content", {})
-                    .get("parts", [{}])[0]
-                    .get("text", "")
-                    .strip()
-                )
-                if text:
-                    return text, "gemini-live"
-        except Exception:
-            pass
+    full_prompt = (
+        f"{system_prompt}\n\n"
+        f"ACTIVE SCENARIO TELEMETRY:\n{json.dumps(mission_context)}\n\n"
+        f"{history_text}USER QUESTION: {question}"
+    )
+    gemini_text = await _call_gemini_text(full_prompt, max_tokens=320, temperature=0.3, timeout_s=8.0)
+    if gemini_text:
+        return gemini_text, "gemini-live"
 
     # Deterministic scenario-grounded intelligent Q&A fallback
     q = question.lower()

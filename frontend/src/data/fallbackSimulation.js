@@ -374,10 +374,18 @@ export function runClientSimulation(scenarioId, overrides = {}) {
   const dispatches = [];
   const routes = [];
 
+  const forced = overrides.reassignUnit || null;
+
   for (const clu of victim_clusters) {
     if (!availUnits.length) break;
     let best = null;
-    for (const u of availUnits) {
+    const candidateUnits =
+      forced && forced.cluster_id === clu.cluster_id
+        ? availUnits.filter((u) => u.unit_id === forced.unit_id)
+        : availUnits;
+    const pool = candidateUnits.length ? candidateUnits : availUnits;
+
+    for (const u of pool) {
       const mode = u.unit_type === "NDRF_BOAT" ? "boat" : u.unit_type === "HELICOPTER" ? "helicopter" : "road";
       for (const h of hospitals) {
         const hNode = base.nodes.reduce((b, n) =>
@@ -426,7 +434,7 @@ export function runClientSimulation(scenarioId, overrides = {}) {
         hospital_name: best.h.name,
         survivors_assigned: Math.min(clu.estimated_survivors, best.u.capacity_persons),
         eta_minutes: best.totalTime,
-        triage_priority: clu.urgency_score >= 80 ? "P1-CRITICAL" : "P2-HIGH",
+        triage_priority: clu.urgency_score >= 75 ? "P1-CRITICAL" : "P2-HIGH",
         rationale: `Dispatched ${best.u.callsign} to ${clu.label} -> ${best.h.name} via ${best.effMode.toUpperCase()} (${best.totalTime} min).`,
       });
     }

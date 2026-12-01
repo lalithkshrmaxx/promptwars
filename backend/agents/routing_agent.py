@@ -16,6 +16,7 @@ from backend.models import (
     UnitType,
     VictimCluster,
 )
+from backend.utils import nearest_node
 
 
 def _unit_mode(unit_type: UnitType) -> str:
@@ -104,11 +105,7 @@ def compute_route_for_assignment(
 ) -> Optional[RescueRoute]:
     """Compute unit -> cluster -> hospital multi-leg route."""
     mode = _unit_mode(unit.unit_type)
-    # Find nearest road node to hospital
-    hosp_node = min(
-        nodes,
-        key=lambda n: (n.lat - hospital.lat) ** 2 + (n.lon - hospital.lon) ** 2,
-    )
+    hosp_node = nearest_node(hospital.lat, hospital.lon, nodes)
 
     leg1 = dijkstra_shortest_path(nodes, edges, unit.base_node, cluster.nearest_node, mode)
     leg2 = dijkstra_shortest_path(nodes, edges, cluster.nearest_node, hosp_node.node_id, mode)

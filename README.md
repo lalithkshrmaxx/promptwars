@@ -75,7 +75,7 @@ GEMINI_MODEL=gemini-2.5-flash
 ### 2. Backend (FastAPI + Pytest)
 ```bash
 pip install -r backend/requirements.txt
-python -m pytest backend/tests/test_georef_and_routing.py
+python -m pytest backend/tests
 python -m uvicorn backend.main:app --reload --port 8000
 ```
 
@@ -83,6 +83,7 @@ python -m uvicorn backend.main:app --reload --port 8000
 ```bash
 cd frontend
 npm install
+npm test
 npm run dev
 ```
 Open **`http://localhost:5173`** (or run `.\start.bat` on Windows to start both servers together).

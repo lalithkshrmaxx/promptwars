@@ -10,11 +10,27 @@
   code, pre, .font-mono {
     font-family: "IBM Plex Mono", ui-monospace, monospace;
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #0F5298;
+    outline-offset: 2px;
+  }
 }
 
 .leaflet-container {
   background: #ECEAE2;
   font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media print {

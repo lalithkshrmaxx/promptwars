@@ -7,8 +7,9 @@ import sys
 from typing import Dict
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 
 from backend.agents.commander_agent import answer_commander_question, run_commander_agent
 from backend.agents.dispatch_agent import run_dispatch_agent
@@ -18,7 +19,6 @@ from backend.agents.perception_agent import run_perception_agent
 from backend.agents.routing_agent import run_routing_agent
 from backend.agents.sar_agent import run_sar_agent
 from backend.data_loader import list_scenarios, load_scenario
-from backend.georef_engine import georeference_detections
 from backend.models import (
     AgentAskRequest,
     AgentAskResponse,
@@ -39,13 +39,32 @@ app = FastAPI(
     version="1.0.0",
 )
 
+_DEFAULT_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+]
+_ENV_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_ENV_ORIGINS or _DEFAULT_ORIGINS,
+    allow_origin_regex=r"^https://[a-zA-Z0-9-]+\.netlify\.app$",
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next) -> Response:
+    """Attach defensive HTTP security headers to all API responses."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 # Lightweight in-memory state per scenario for live commander overrides
 _ACTIVE_SCENARIOS: Dict[str, dict] = {}

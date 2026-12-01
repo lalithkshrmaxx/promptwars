@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 from typing import Dict, List, Tuple
 
@@ -14,24 +13,13 @@ from backend.models import (
     RoadNode,
     VictimCluster,
 )
-
-
-def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    r = 6371.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp = math.radians(lat2 - lat1)
-    dl = math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(a))
-
-
-def _nearest_node(lat: float, lon: float, nodes: List[RoadNode]) -> RoadNode:
-    return min(nodes, key=lambda n: _haversine_km(lat, lon, n.lat, n.lon))
+from backend.utils import nearest_node
 
 
 def run_perception_agent(
     geojson: GeoJSONCollection, nodes: List[RoadNode]
 ) -> Tuple[GeoJSONCollection, List[VictimCluster], AgentTraceEntry]:
+    """Cross-validate SAR/NDWI/UAV detections, filter false positives, and cluster survivors."""
     t0 = time.perf_counter()
     verified_features: List[GeoreferencedFeature] = []
     rejected_ids: List[str] = []
@@ -69,7 +57,7 @@ def run_perception_agent(
 
         if survivors > 0:
             lon, lat, _ = feat.geometry["coordinates"]
-            nearest = _nearest_node(lat, lon, nodes)
+            nearest = nearest_node(lat, lon, nodes)
             entry = clusters_by_node.setdefault(
                 nearest.node_id,
                 {

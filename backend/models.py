@@ -233,14 +233,14 @@ class SitRep(BaseModel):
 class MissionRunRequest(BaseModel):
     scenario_id: str = "chennai_flood"
     use_gemini: bool = True
-    surge_hours: int = 0
+    surge_hours: int = Field(0, ge=0, le=24)
 
 
 class SimulationOverrideRequest(BaseModel):
     scenario_id: str
     block_edge_id: Optional[str] = None
     unblock_edge_id: Optional[str] = None
-    surge_hours: Optional[int] = None
+    surge_hours: Optional[int] = Field(None, ge=0, le=24)
     add_survivor_ping: Optional[Dict[str, Any]] = None  # {lat, lon, survivors, label}
     reassign_unit: Optional[Dict[str, str]] = None  # {unit_id, cluster_id}
     use_gemini: bool = True
@@ -265,7 +265,7 @@ class MissionResponse(BaseModel):
 
 class AgentAskRequest(BaseModel):
     scenario_id: str = "chennai_flood"
-    question: str
+    question: str = Field(..., min_length=1, max_length=1000)
     history: List[Dict[str, str]] = Field(default_factory=list)
 
 

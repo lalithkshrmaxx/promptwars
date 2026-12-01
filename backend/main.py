@@ -42,9 +42,9 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
 )
 
 # Lightweight in-memory state per scenario for live commander overrides
@@ -166,10 +166,10 @@ async def simulate_override(req: SimulationOverrideRequest):
 
     if req.add_survivor_ping:
         ping = req.add_survivor_ping
-        lat = float(ping.get("lat", scenario_data["summary"].center_lat))
-        lon = float(ping.get("lon", scenario_data["summary"].center_lon))
-        survivors = int(ping.get("survivors", 6))
-        label = str(ping.get("label", "Live SOS Beacon Ping"))
+        lat = max(-90.0, min(90.0, float(ping.get("lat", scenario_data["summary"].center_lat))))
+        lon = max(-180.0, min(180.0, float(ping.get("lon", scenario_data["summary"].center_lon))))
+        survivors = max(1, min(100, int(ping.get("survivors", 6))))
+        label = str(ping.get("label", "Live SOS Beacon Ping"))[:80]
         idx = len(scenario_data["detections"]) + 1
         ground_elev = scenario_data["nodes"][0].elevation_m
         # Place UAV directly overhead at nadir so (cx, cy) projects to exact (lat, lon)
